@@ -39,4 +39,36 @@ describe("writeClipboard", () => {
       spawn.mockReset();
     }
   });
+
+  it("treats a successful Linux clipboard exit as success even if close never fires", async () => {
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, "platform", { value: "linux" });
+    try {
+      spawn.mockImplementation((cmd: string) => {
+        const proc = new EventEmitter() as EventEmitter & {
+          stdin: { end: (value: string) => void };
+          stdout: EventEmitter;
+          kill: () => void;
+        };
+        proc.stdout = new EventEmitter();
+        proc.kill = vi.fn();
+        proc.stdin = {
+          end: vi.fn(() => {
+            queueMicrotask(() => proc.emit("exit", cmd === "wl-copy" ? 0 : 1));
+          }),
+        };
+        return proc;
+      });
+
+      const { writeClipboard } = await import("./clipboard");
+
+      await expect(writeClipboard("magnet:?xt=urn:btih:def")).resolves.toBe(true);
+      expect(spawn).toHaveBeenCalledTimes(1);
+      expect(spawn).toHaveBeenCalledWith("wl-copy", [], { windowsHide: true });
+    } finally {
+      Object.defineProperty(process, "platform", { value: originalPlatform });
+      vi.resetModules();
+      spawn.mockReset();
+    }
+  });
 });
